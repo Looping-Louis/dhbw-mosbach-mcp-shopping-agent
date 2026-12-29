@@ -4,9 +4,15 @@ services:
     runtime: python
     plan: free
     region: frankfurt
-    buildCommand: python -m pip install -r requirements.txt gunicorn
+    buildCommand: python -m pip install -r requirements.txt gunicorn==27.0.1
     startCommand: gunicorn --bind 0.0.0.0:$PORT app:app
     healthCheckPath: /
+    envVars:
+      # Fest statt Render-Standard, damit ein neuer Standard nicht unbemerkt wirkt
+      - key: PYTHON_VERSION
+        value: "3.14.10"
+      - key: MONGODB_URI
+        sync: false
 
   # MCP-Server über Streamable HTTP, erreichbar unter https://<service>.onrender.com/mcp
   # --host 0.0.0.0 ist nötig: Mit 127.0.0.1 wäre der Server von außen nicht erreichbar,
@@ -20,6 +26,8 @@ services:
     buildCommand: python -m pip install -r requirements.txt
     startCommand: python mcp_server.py --transport http --host 0.0.0.0 --port $PORT
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.10"
       - key: MCP_VARIANT
         value: B
       - key: MONGODB_URI
