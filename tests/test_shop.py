@@ -45,6 +45,11 @@ class ShopTest(unittest.TestCase):
         self.assertIn("Noch keine Produkte vorhanden", response.get_data(as_text=True))
         self.assertEqual(self.client.get("/produkte/unbekannt").status_code, 404)
 
+    def test_health_check_does_not_read_the_catalog(self):
+        with patch("catalog._get_collection", side_effect=RuntimeError("Atlas nicht erreichbar")):
+            response = self.client.get("/healthz")
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, "ok"))
+
     def test_total_price_determines_order_and_overview(self):
         self.write_catalog(
             [

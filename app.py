@@ -84,6 +84,12 @@ def overview():
     return render_template("overview.html", catalog=catalog)
 
 
+@app.get("/healthz")
+def health():
+    # Für den Health Check von Render: ohne Katalog, damit ein Ausfall von Atlas keinen Neustart auslöst
+    return "ok"
+
+
 @app.get("/produkte/<product_id>")
 def product_detail(product_id: str):
     catalog = load_catalog()

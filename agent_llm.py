@@ -134,8 +134,8 @@ class Llm:
             if getattr(self.settings, name) is not None:
                 options[name] = getattr(self.settings, name)
         if self.settings.max_tokens is not None:
-            limit_parameter = "max_completion_tokens" if self.settings.model == LUNA_MODEL else "max_tokens"
-            options[limit_parameter] = self.settings.max_tokens
+            # max_tokens ist bei OpenAI veraltet. Ollama versteht max_completion_tokens ebenso.
+            options["max_completion_tokens"] = self.settings.max_tokens
         if tools:
             options["tools"] = tools
         if schema:

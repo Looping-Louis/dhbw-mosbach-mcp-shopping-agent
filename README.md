@@ -186,7 +186,8 @@ Für lokale Agenten, Demo und Messreihen nicht nötig. Ein deployter Server lohn
 
 - **Umgebungsvariablen**: `MCP_VARIANT` ist in `render.yaml` auf `B` gesetzt. `MONGODB_URI` fragt Render beim Anlegen ab (`sync: false`). Tragt denselben Wert wie beim Shop ein, damit beide Services dieselben Daten sehen.
 - **`--host 0.0.0.0` ist Pflicht.** Mit dem Standard `127.0.0.1` ist der Server von außen nicht erreichbar. Außerdem schaltet das SDK dann einen DNS-Rebinding-Schutz ein, der nur `localhost` als Host-Header annimmt.
-- **Kein Health-Check**: Weder `/` noch `/mcp` beantworten einen einfachen GET mit 200.
+- **Host- und Origin-Prüfung**: Mit `0.0.0.0` prüft das SDK beides nicht mehr. Die [MCP-Spezifikation](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) verlangt aber, dass Server das Origin prüfen. `MCP_ALLOWED_HOSTS` in `render.yaml` nennt deshalb den Hostnamen des Dienstes. Andere Host-Header lehnt der Server mit 421 ab, ein fremdes Origin mit 403. Clients ohne Browser senden kein Origin. Wer den Dienst umbenennt oder eine eigene Domain einrichtet, muss den Wert anpassen.
+- **Health-Check**: Beim MCP-Server keiner, weder `/` noch `/mcp` beantworten einen einfachen GET mit 200. Render prüft dann nur per TCP. Der Shop hat dafür `/healthz`. Die Route liest den Katalog nicht, ein Ausfall von Atlas löst also keinen Neustart aus.
 - **Free-Plan**: Nach etwa 15 Minuten ohne Anfragen fährt Render den Service herunter. Der erste Aufruf danach braucht rund eine Minute. MCP-Sitzungen liegen im Speicher und gehen dabei verloren.
 - **Offen erreichbar**: Der Server hat keine Anmeldung. Das ist vertretbar, weil alle Tools nur lesen und der Katalog ohnehin im Shop öffentlich ist. Jeder mit der URL kann die Tools aber aufrufen.
 - **Beide Varianten online**: Kopiert den Service-Block in `render.yaml`, z. B. mit dem Namen `projekt-nano-powerbank-mcp-a` und `MCP_VARIANT: A`. Jede Variante bekommt dann ihre eigene URL.

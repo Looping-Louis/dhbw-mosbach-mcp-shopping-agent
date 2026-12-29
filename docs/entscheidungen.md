@@ -28,7 +28,7 @@ Die Projektbeschreibung überlässt die Kategorie dem Team. Für die Untersuchun
 ### Python
 
 - **Ausgangslage:** Website, MCP-Server, Agent, Messung und Auswertung sollen von sechs Personen verstanden werden. Die Sprache ist frei, laut Projektbeschreibung ist Python „für die meisten Teams der kürzeste Weg“ (§ 1.4).
-- **Warum:** Für MCP gibt es ein offizielles SDK, für Sprachmodelle einen Client, der lokal wie kommerziell funktioniert, und das Lehrbeispiel des Kurses ist ebenfalls in Python. Website und MCP-Server können dasselbe Katalogmodul importieren. Tests brauchen nur `unittest`. Insgesamt genügen vier direkte Abhängigkeiten.
+- **Warum:** Für MCP gibt es ein offizielles SDK, für Sprachmodelle einen Client, der lokal wie kommerziell funktioniert, und das Lehrbeispiel des Kurses ist ebenfalls in Python. Website und MCP-Server können dasselbe Katalogmodul importieren. Tests brauchen nur `unittest`. Insgesamt genügen fünf direkte Abhängigkeiten, eine davon (`httpx2`) kommt ohnehin mit dem SDK und dem Client.
 - **Nachteil:** Das MCP-SDK ändert sich schnell, Version 2 ist mit 1 nicht kompatibel. Deshalb sind alle Versionen festgelegt.
 - **Alternative (nachträglich):** Java mit Spring Boot, dafür nennt das Begleitmaterial ein passendes Beispiel. Feste Typen helfen bei größeren Systemen, für unseren Umfang wäre es mehr Code und Einrichtung.
 - **Anders, wenn** ein Unternehmen seinen Shop schon in Java, PHP oder .NET betreibt. Dann gehört der MCP-Server dorthin, wo die Produktdaten sind.

@@ -123,6 +123,9 @@ class PolicyTest(unittest.TestCase):
     def test_numbers_in_german_text(self):
         self.assertEqual(rules.numbers_in("20.000 mAh für 23,90 € statt 24.80"), {20000, 23.9, 24.8})
 
+    def test_euro_amounts_are_formatted_like_the_website(self):
+        self.assertEqual([rules.format_euro(cents) for cents in (5, 2390, 123450)], ["0,05 €", "23,90 €", "1.234,50 €"])
+
     def test_unknown_zero_and_false_are_different(self):
         wireless = rules.Condition("wireless_output_w", "max", 0)
         cable = rules.Condition("integrated_usb_c_cable", "equal", False)
@@ -1074,7 +1077,8 @@ class ErrorTest(AgentTestCase):
         with patch.object(llm._client.chat.completions, "create", create):
             run = await self.run_agent(llm)
         await llm.aclose()
-        self.assertEqual(create.call_args.kwargs["max_tokens"], 50)
+        self.assertEqual(create.call_args.kwargs["max_completion_tokens"], 50)
+        self.assertNotIn("max_tokens", create.call_args.kwargs)
         self.assertEqual(run["result"]["status"], agent.ERROR)
         self.assertEqual((run["error"]["stage"], run["error"]["kind"]), ("sprachmodell (verstehen)", TRUNCATED))
         self.assertIn("Obergrenze von 50 Token", run["error"]["message"])
@@ -1390,6 +1394,15 @@ class WebChannelTest(AgentTestCase):
         self.assertFalse({"catalog", "mcp_tools", "mcp_server", "app", "pymongo", "flask"} & set(seen["modules"]))
 
 
+class CommandLineTest(unittest.TestCase):
+    def test_variant_from_the_environment_is_checked(self):
+        with patch.dict(os.environ, {"MCP_VARIANT": "C"}), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                agent.parse_args(["Auftrag"])
+        with patch.dict(os.environ, {"MCP_VARIANT": " a "}):
+            self.assertEqual(agent.parse_args(["Auftrag"]).variant, "A")
+
+
 class PageTextTest(unittest.TestCase):
     def test_any_page_becomes_readable_text(self):
         text = web.page_text("""<html><head><title>Ein  Titel</title><style>p {}</style></head><body>
@@ -1454,6 +1467,15 @@ class OutputTest(AgentTestCase):
                 self.assertEqual([item["stage"] for item in run["stages"]], expected)
                 self.assertEqual([kind for kind, _ in events[:2]], ["stage", "policy"])
                 self.assertTrue(agent.stage_line(run["stages"][0]).endswith("Modell liest den Auftrag …"))
+
+    async def test_invalid_arguments_appear_live_as_in_the_replay(self):
+        events = []
+        llm = FakeLlm(self.policy, [[("get_offers", "{kaputt"), ("get_offers", {"product_id": "PB-012"})]])
+        run = await self.run_agent(llm, on_event=lambda kind, data: events.append((kind, data)))
+        live = [data for kind, data in events if kind == "tool_call"]
+        self.assertEqual(live, run["tool_calls"])
+        self.assertEqual((live[0]["ok"], live[0]["arguments"]), (False, "{kaputt"))
+        self.assertEqual(events, agent.recorded_events(run))
 
     async def test_show_offers_makes_the_variants_visible(self):
         calls = {}

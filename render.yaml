@@ -6,7 +6,8 @@ services:
     region: frankfurt
     buildCommand: python -m pip install -r requirements.txt gunicorn==27.0.1
     startCommand: gunicorn --bind 0.0.0.0:$PORT app:app
-    healthCheckPath: /
+    # Eigene Route ohne Katalog: Ein Ausfall von Atlas soll keinen Neustart auslösen
+    healthCheckPath: /healthz
     envVars:
       # Fest statt Render-Standard, damit ein neuer Standard nicht unbemerkt wirkt
       - key: PYTHON_VERSION
@@ -30,5 +31,8 @@ services:
         value: "3.14.10"
       - key: MCP_VARIANT
         value: B
+      # Host- und Origin-Prüfung (DNS-Rebinding-Schutz), muss zur URL des Dienstes passen
+      - key: MCP_ALLOWED_HOSTS
+        value: projekt-nano-powerbank-mcp.onrender.com
       - key: MONGODB_URI
         sync: false

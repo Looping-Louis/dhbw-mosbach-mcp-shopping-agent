@@ -24,6 +24,7 @@ from typing import Annotated, Any, Callable
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -92,7 +93,8 @@ def register_variant_a(server: MCPServer) -> None:
 # ---------------------------------------------------------------------------
 
 def _error_text_b(error: mcp_tools.ShopToolError) -> str:
-    # Sagt, WAS falsch war und WIE der Agent weitermachen kann.
+    # Sagt, WAS falsch war und WIE der Agent weitermachen kann. Das Beispiel 'PB-001' muss zu den IDs in Atlas
+    # passen (am 29.12.2026 am Render-Server geprüft: PB-001 bis PB-012). CatalogDataTest prüft den Demokatalog.
     if error.kind == "unknown_product":
         return (f"Unbekannte product_id {error.details['product_id']!r}. Produkt-IDs haben die Form "
                 "'PB-001'. Nutze search_products, um passende Produkte und ihre IDs zu finden.")
@@ -179,6 +181,19 @@ def build_server(variant: str) -> MCPServer:
     return server
 
 
+def transport_security(allowed_hosts: str | None) -> TransportSecuritySettings | None:
+    """Host- und Origin-Prüfung für HTTP. allowed_hosts: kommagetrennte Hostnamen, z. B. aus MCP_ALLOWED_HOSTS.
+
+    Bei 127.0.0.1 und localhost schaltet das SDK die Prüfung selbst ein. Bei 0.0.0.0 nimmt es sonst jeden Host und
+    jedes Origin an. Die MCP-Spezifikation verlangt aber, dass Server das Origin prüfen. Clients ohne Browser senden
+    kein Origin und sind davon nicht betroffen.
+    """
+    hosts = [name.strip() for name in (allowed_hosts or "").split(",") if name.strip()]
+    if not hosts:
+        return None
+    return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=[f"https://{name}" for name in hosts])
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="MCP-Server für den Powerbank-Shop (nur lesend).")
     parser.add_argument("--variant", default=os.environ.get("MCP_VARIANT", "B"),
@@ -200,7 +215,10 @@ def main(argv: list[str] | None = None) -> None:
              SERVER_NAME, args.variant.upper(), source, args.transport)
 
     if args.transport == "http":
-        server.run(transport="streamable-http", host=args.host, port=args.port)
+        security = transport_security(os.environ.get("MCP_ALLOWED_HOSTS"))
+        if security is None and args.host not in ("127.0.0.1", "localhost", "::1"):
+            log.warning("Host und Origin werden nicht geprüft. Für einen öffentlichen Server MCP_ALLOWED_HOSTS setzen.")
+        server.run(transport="streamable-http", host=args.host, port=args.port, transport_security=security)
     else:
         server.run()
 

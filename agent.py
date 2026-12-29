@@ -207,11 +207,18 @@ class Shop:
         data = result.structured_content
         call = {"caller": caller, "tool": name, "arguments": arguments, "ok": not result.is_error,
                 "seconds": round(time.perf_counter() - start, 3), "result": text if data is None else data}
+        self._log(call)
+        return call["ok"], text
+
+    def reject(self, name: str, arguments: str, text: str) -> None:
+        """Aufruf des Modells, den das Programm nicht an den Shop weitergibt. Er erscheint live wie im Protokoll."""
+        self._log({"caller": "model", "tool": name, "arguments": arguments, "ok": False, "seconds": 0, "result": text})
+
+    def _log(self, call: dict) -> None:
         self.calls.append(call)
         for tool, record in delivered(call):
             self._remember(tool, record)
         self.on_call(call)
-        return call["ok"], text
 
     def _remember(self, name: str, data: dict) -> None:
         if name == "search_products":
@@ -231,7 +238,7 @@ class Shop:
         """Aufruf durch das Programm. Ohne diese Daten gibt es kein belastbares Ergebnis."""
         ok, text = await self.call(name, arguments, "code")
         if not ok:
-            raise AgentError("mcp_aufruf", text)
+            raise AgentError(f"{self.channel}_aufruf", text)
 
     async def load_product(self, product_id: str) -> None:
         if product_id not in self.details:
@@ -279,8 +286,7 @@ async def fetch_with_model(llm: Llm, shop: Shop, order: str, policy_data: dict, 
                     raise ValueError
             except ValueError:
                 text = "Fehler: Die Argumente waren kein gültiges JSON-Objekt."
-                shop.calls.append({"caller": "model", "tool": call.function.name, "ok": False, "seconds": 0,
-                                   "arguments": call.function.arguments, "result": text})
+                shop.reject(call.function.name, call.function.arguments, text)
             else:
                 _, text = await shop.call(call.function.name, arguments, "model")
             messages.append({"role": "tool", "tool_call_id": call.id, "content": text})
@@ -320,7 +326,7 @@ def evaluate(offers: list[rules.Offer], policy: rules.Policy) -> dict:
     ranking, scores = rules.rank(suitable, policy), rules.preference_scores(suitable, policy)
     met = {offer.offer_id: good for offer, good, _ in checked}
     excluded = sorted((item for item in checked if item[2]),
-                      key=lambda item: (len(item[2]), item[0].in_stock is not True, rules._tie_break(item[0])))
+                      key=lambda item: (len(item[2]), item[0].in_stock is not True, rules.tie_break(item[0])))
     metric = "comparison_total_cents" if policy.has_fixed_tradeoff else "score"
     return {
         "ranking": [{**offer_facts(offer), "score": scores[offer.offer_id], metric: value, "met": met[offer.offer_id]}
@@ -735,12 +741,7 @@ def policy_lines(run: dict) -> list[str]:
         hard.append(f"Modell {policy['product_name']}")
     if policy["brand"]:
         hard.append(f"Marke {policy['brand']}")
-    if policy["max_total_price_eur"] is not None:
-        hard.append(f"höchstens {rules.format_euro(rules.to_cents(policy['max_total_price_eur']))} inkl. Versand")
-    if policy["max_delivery_days"] is not None:
-        hard.append(f"Lieferung in höchstens {rules.format_days((policy['max_delivery_days'],) * 2)}")
-    if policy["min_seller_rating"] is not None:
-        hard.append(f"Händlerbewertung mindestens {rules.format_number(policy['min_seller_rating'])}")
+    hard += [rules.limit_text(name, policy[name]) for name in rules.LIMIT_NAMES if policy[name] is not None]
     hard += [condition(item) for item in policy["required"]]
     soft = [f"{rules.LABELS[name][0]} ({weight}{'' if name in from_model else ', vom Programm ergänzt'})"
             for name, weight in policy["preferences"]]
@@ -750,11 +751,9 @@ def policy_lines(run: dict) -> list[str]:
         soft.insert(0, f"Reihenfolge {order}")
     tradeoffs = []
     if (rate := policy.get("delivery_day_value_cents")) is not None:
-        tradeoffs.append(f"{rules.format_euro(rate)} Aufpreis pro eingespartem Werktag")
+        tradeoffs.append(rules.delivery_tradeoff_text(rate))
     if rating := policy.get("rating_tradeoff"):
-        rate = rules.format_euro(rating["cents"])
-        points = rules.format_number(rating["points"])
-        tradeoffs.append(f"{rate} Aufpreis pro {points} Punkte besserer Händlerbewertung")
+        tradeoffs.append(rules.rating_tradeoff_text(rating["cents"], rating["points"]))
     if tradeoffs:
         soft = tradeoffs + ([f"bei gleichem Vergleichswert: {', '.join(soft)}"] if soft else [])
     lines = ["ERKANNTE VORGABEN", f"  Muss:      {'; '.join(hard) or 'keine (außer lieferbar)'}",
@@ -808,7 +807,7 @@ def offer_lines(call: dict) -> list[str]:
                      f"{'Lieferung':<9}  {'Sterne':<6}  Verfügbarkeit")
     for item in offers:
         rating = "–" if item.get("seller_rating") is None else rules.format_number(item["seller_rating"])
-        availability = {"in_stock": "lieferbar", "out_of_stock": "AUSVERKAUFT"}.get(item.get("availability"), "unbekannt")
+        availability = {True: "lieferbar", False: "AUSVERKAUFT", None: "unbekannt"}[rules.IN_STOCK.get(item.get("availability"))]
         lines.append(f"{indent}{item['offer_id']:<10} {(item.get('seller') or '–')[:26]:<27}"
                      f"{euro(item.get('price_eur')):>8} {euro(item.get('shipping_eur')):>8} "
                      f"{euro(item.get('total_price_eur')):>8}  {days(item):<9}  {rating:<6}  {availability}")
@@ -1032,6 +1031,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="Adresse der Website für Produktlinks und --channel web. "
                              "Standard: veröffentlichter Shop bei Render-MCP, sonst lokaler Shop.")
     args = parser.parse_args(argv)
+    # argparse prüft choices nur bei angegebenen Werten, nicht beim Standard aus $MCP_VARIANT
+    if args.variant not in ("A", "B"):
+        parser.error(f"MCP_VARIANT muss A oder B sein, nicht {args.variant!r}.")
     if args.repeat < 1 or args.max_rounds < 1:
         parser.error("--repeat und --max-rounds müssen mindestens 1 sein.")
     if args.channel == "web" and (args.mode != "model" or args.mcp_url):

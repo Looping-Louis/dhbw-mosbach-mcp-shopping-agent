@@ -195,7 +195,7 @@ export CATALOG_SOURCE=json LLM_BASE_URL=https://api.openai.com/v1 LLM_MODEL=gpt-
 .venv/bin/python agent.py "Ich suche eine Powerbank mit USB-C für höchstens 30 Euro."
 ```
 
-Der Agent übergibt die Shop-Funktionen als `tools` an Chat Completions und führt die Aufrufe über seinen MCP-Client aus. Luna braucht dafür `reasoning_effort="none"`. `LLM_MAX_TOKENS` wird als `max_completion_tokens` gesendet ([OpenAI-Dokumentation](https://developers.openai.com/api/docs/models/gpt-6-luna)).
+Der Agent übergibt die Shop-Funktionen als `tools` an Chat Completions und führt die Aufrufe über seinen MCP-Client aus. Luna braucht dafür `reasoning_effort="none"`. `LLM_MAX_TOKENS` wird bei allen Anbietern als `max_completion_tokens` gesendet, `max_tokens` ist bei OpenAI veraltet ([OpenAI-Dokumentation](https://developers.openai.com/api/docs/models/gpt-6-luna)). Ollama versteht beide ([Ollama-Dokumentation](https://docs.ollama.com/api/openai-chat-completions)).
 
 ## Grenzen
 

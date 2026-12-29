@@ -30,6 +30,7 @@ from mcp import Client  # noqa: E402
 
 from agent import LOCAL_SHOP_URL, server_target  # noqa: E402
 from agent_llm import Llm, LlmError, LlmSettings, model_server  # noqa: E402
+from app import format_delivery, format_euro, format_rating  # noqa: E402
 
 SHOP_URL = os.environ.get("SHOP_URL", LOCAL_SHOP_URL).rstrip("/")
 MCP_URL = os.environ.get("MCP_URL")
@@ -106,21 +107,15 @@ def same_values(offers_a: Offers, offers_b: Offers) -> None:
     report(not differences, "Datenstand A und B", "gleich" if not differences else "verschieden: " + ", ".join(differences[:5]))
 
 
-def euro(value: float) -> str:
-    euros, cents = divmod(round(value * 100), 100)
-    return f"{euros:,}".replace(",", ".") + f",{cents:02d} €"
-
-
 def shop_texts(offer: dict) -> list[str]:
-    """Was die Shop-Seite für dieses Angebot anzeigen muss, formatiert wie in app.py."""
+    """Was die Shop-Seite für dieses Angebot anzeigen muss, formatiert mit den Filtern aus app.py."""
     texts = [offer["seller"]] if offer.get("seller") else []
     if offer.get("price_eur") is not None and offer.get("shipping_eur") is not None:
-        texts.append(euro(offer["price_eur"] + offer["shipping_eur"]))
-    low, high = offer.get("delivery_days_min"), offer.get("delivery_days_max")
-    if high is not None:
-        texts.append(("1 Werktag" if high == 1 else f"{high} Werktage") if low == high else f"{low}–{high} Werktage")
+        texts.append(format_euro(round(offer["price_eur"] * 100) + round(offer["shipping_eur"] * 100)))
+    if offer.get("delivery_days_max") is not None:
+        texts.append(format_delivery((offer.get("delivery_days_min"), offer["delivery_days_max"])))
     if offer.get("seller_rating") is not None:
-        texts.append(f"{offer['seller_rating']:g} von 5".replace(".", ","))
+        texts.append(format_rating(offer["seller_rating"]))
     texts += {"in_stock": ["Lieferbar"], "out_of_stock": ["Ausverkauft"]}.get(offer.get("availability"), [])
     return texts
 

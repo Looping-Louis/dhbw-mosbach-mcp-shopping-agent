@@ -190,7 +190,7 @@ def restore_policy(data: dict) -> rules.Policy:
 def model_policy(raw: dict) -> rules.Policy:
     """Die Vorgaben des Modells ohne jede Prüfung, nur in derselben Form."""
     def condition(record: dict) -> rules.Condition:
-        return rules._read_condition(record) or rules.Condition(record["attribute"], record["op"], record["value"])
+        return rules.read_condition(record) or rules.Condition(record["attribute"], record["op"], record["value"])
 
     limits = ("max_total_price_eur", "max_delivery_days", "min_seller_rating", "delivery_day_value_cents")
     return rules.Policy(
@@ -207,22 +207,15 @@ def items(policy: rules.Policy) -> list[Item]:
     for name, label in (("product_name", "Produkt"), ("brand", "Marke")):
         if value := getattr(policy, name):
             found.append(Item("Pflicht", name, value, f"{label} {value}"))
-    if (value := policy.max_total_price_eur) is not None:
-        found.append(Item("Pflicht", "max_total_price_eur", value,
-                          f"höchstens {rules.format_euro(rules.to_cents(value))} inkl. Versand", "max"))
-    if (value := policy.max_delivery_days) is not None:
-        found.append(Item("Pflicht", "max_delivery_days", value, f"Lieferung in höchstens {rules.format_days((value,) * 2)}", "max"))
-    if (value := policy.min_seller_rating) is not None:
-        found.append(Item("Pflicht", "min_seller_rating", value,
-                          f"Händlerbewertung mindestens {rules.format_number(value)}", "min"))
+    for name, op in (("max_total_price_eur", "max"), ("max_delivery_days", "max"), ("min_seller_rating", "min")):
+        if (value := getattr(policy, name)) is not None:
+            found.append(Item("Pflicht", name, value, rules.limit_text(name, value), op))
     found += [Item("Pflicht", item.attribute, item.value, item.text(), item.op) for item in policy.required]
     if (value := policy.delivery_day_value_cents) is not None:
-        found.append(Item("Vorliebe", "delivery_day_value_cents", value,
-                          f"{rules.format_euro(value)} Aufpreis pro eingespartem Werktag"))
+        found.append(Item("Vorliebe", "delivery_day_value_cents", value, rules.delivery_tradeoff_text(value)))
     if rating := policy.rating_tradeoff:
         found.append(Item("Vorliebe", "rating_tradeoff", f"{rating.cents} Cent je {rules.format_number(rating.points)} Punkte",
-                          f"{rules.format_euro(rating.cents)} Aufpreis pro {rules.format_number(rating.points)} Punkte "
-                          "besserer Händlerbewertung"))
+                          rules.rating_tradeoff_text(rating.cents, rating.points)))
     if policy.priority_order:
         found.append(Item("Vorliebe", "priority_order", " → ".join(policy.priority_order),
                           "Reihenfolge " + " → ".join(rules.LABELS[name][0] for name in policy.priority_order)))
@@ -341,10 +334,10 @@ def calculation(ranking: list[dict], policy: rules.Policy) -> dict[str, str] | N
         if policy.has_fixed_tradeoff:
             text = f"Gesamtpreis {rules.format_euro(offer.total_cents)}"
             if (rate := policy.delivery_day_value_cents) is not None:
-                extra = rules._comparison_total(offer, rules.Policy(delivery_day_value_cents=rate)) - offer.total_cents
+                extra = rules.comparison_total(offer, rules.Policy(delivery_day_value_cents=rate)) - offer.total_cents
                 text += f" + {rules.format_euro(int(extra))} für Lieferung in {rules.format_days(offer.delivery_days)}"
             if policy.rating_tradeoff:
-                extra = rules._comparison_total(offer, rules.Policy(rating_tradeoff=policy.rating_tradeoff)) - offer.total_cents
+                extra = rules.comparison_total(offer, rules.Policy(rating_tradeoff=policy.rating_tradeoff)) - offer.total_cents
                 text += f" + {rules.format_euro(round(extra))} für Bewertung {rules.format_number(offer.seller_rating)}"
             text += f" = {rules.format_euro(value)}"
         elif policy.priority_order:

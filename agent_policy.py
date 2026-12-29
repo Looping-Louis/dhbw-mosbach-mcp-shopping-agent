@@ -43,6 +43,8 @@ LABELS = {
 CRITERIA = {"total_price": True, "delivery_time": True, "seller_rating": False, "weight_g": True,
             "capacity_mah": False, "max_single_usb_c_output_w": False, "wireless_output_w": False}
 WEIGHTS = {"hoch": 3, "mittel": 2, "niedrig": 1}
+# availability aus den Tools -> Offer.in_stock. Ohne Angabe oder bei "unknown" gilt None.
+IN_STOCK = {"in_stock": True, "out_of_stock": False}
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +199,7 @@ def _numbers_in_order(order: str) -> set[float]:
     return numbers
 
 
-def _read_condition(record: dict) -> Condition | None:
+def read_condition(record: dict) -> Condition | None:
     """Übernimmt eine Bedingung nur, wenn Merkmal und Wertetyp zusammenpassen."""
     attribute, op, value = record["attribute"], record["op"], record["value"]
     if attribute in BOOL_ATTRIBUTES:
@@ -340,7 +342,7 @@ def read_policy(data: dict, order: str) -> Policy:
         check_number(label, value)
 
     for record in data.get("required_attributes", []):
-        condition = _read_condition(record)
+        condition = read_condition(record)
         if condition is None:
             policy.assumptions.append(f"Pflichtmerkmal nicht auswertbar: {record}")
         elif condition not in policy.required:
@@ -362,7 +364,7 @@ def read_policy(data: dict, order: str) -> Policy:
             seen.add(record["criterion"])
             policy.preferences.append((record["criterion"], record["weight"]))
     for record in data.get("wished_attributes", []):
-        condition = _read_condition(record)
+        condition = read_condition(record)
         # Was schon Pflicht ist, unterscheidet die übrigen Angebote nicht mehr.
         if condition and condition not in policy.required and condition not in [w for w, _ in policy.wishes]:
             policy.wishes.append((condition, record["weight"]))
@@ -432,7 +434,7 @@ def normalize_offer(record: dict, details: dict) -> Offer:
         shipping_cents=to_cents(record.get("shipping_eur")),
         delivery_days=None if low is None or high is None else (low, high),
         seller_rating=record.get("seller_rating"),
-        in_stock={"in_stock": True, "out_of_stock": False}.get(record.get("availability")),
+        in_stock=IN_STOCK.get(record.get("availability")),
         # Farbe und beigelegtes Kabel stehen am Angebot, technische Merkmale am Produkt.
         attributes={**(details.get("attributes") or {}), **(record.get("attributes") or {})},
     )
@@ -527,7 +529,7 @@ def check_offer(offer: Offer, policy: Policy) -> tuple[list[str], list[str]]:
 # Rangfolge
 # ---------------------------------------------------------------------------
 
-def _tie_break(offer: Offer) -> tuple:
+def tie_break(offer: Offer) -> tuple:
     # Gleichstand: Preis, dann Lieferzeit, dann Bewertung, zuletzt ID (damit das Ergebnis fest ist).
     inf = math.inf
     return (inf if offer.total_cents is None else offer.total_cents,
@@ -542,7 +544,7 @@ def _criterion_key(offer: Offer, criterion: str) -> int | float:
     return value if CRITERIA[criterion] else -value
 
 
-def _comparison_total(offer: Offer, policy: Policy) -> Decimal | None:
+def comparison_total(offer: Offer, policy: Policy) -> Decimal | None:
     if offer.total_cents is None:
         return None
     total = Decimal(offer.total_cents)
@@ -595,14 +597,14 @@ def rank(offers: list[Offer], policy: Policy) -> list[tuple[int | float, Offer]]
     ranked = [(scores[offer.offer_id], offer) for offer in offers]
     if policy.has_fixed_tradeoff:
         costs = [(cost, score, offer) for score, offer in ranked
-                 if (cost := _comparison_total(offer, policy)) is not None]
+                 if (cost := comparison_total(offer, policy)) is not None]
         if policy.rating_tradeoff and policy.delivery_day_value_cents is None:
             costs.sort(key=lambda item: (item[0], -item[1], item[2].total_cents, item[2].offer_id))
         else:
-            costs.sort(key=lambda item: (item[0], -item[1], _tie_break(item[2])))
+            costs.sort(key=lambda item: (item[0], -item[1], tie_break(item[2])))
         return [(int(cost.quantize(Decimal(1), ROUND_HALF_UP)), offer) for cost, _, offer in costs]
     return sorted(ranked, key=lambda item: (tuple(_criterion_key(item[1], key) for key in policy.priority_order),
-                                           -item[0], _tie_break(item[1])))
+                                           -item[0], tie_break(item[1])))
 
 
 # ---------------------------------------------------------------------------
@@ -612,7 +614,8 @@ def rank(offers: list[Offer], policy: Policy) -> list[tuple[int | float, Offer]]
 def format_euro(cents: int | None) -> str:
     if cents is None:
         return "keine Angabe"
-    return f"{cents // 100},{cents % 100:02d} €"
+    euros, rest = divmod(cents, 100)
+    return f"{euros:,}".replace(",", ".") + f",{rest:02d} €"  # wie auf der Website: 1.234,50 €
 
 
 def format_number(value: float) -> str:
@@ -628,3 +631,25 @@ def format_days(days: tuple[int, int] | None) -> str:
     if low == high:
         return f"{low} Werktag" if low == 1 else f"{low} Werktagen"
     return f"{low} bis {high} Werktagen"
+
+
+# Texte der Vorgaben, gleich im Terminal (agent.policy_lines) und in der Detailansicht (agent_trace.items)
+LIMIT_NAMES = ("max_total_price_eur", "max_delivery_days", "min_seller_rating")
+
+
+def limit_text(name: str, value: float) -> str:
+    if name == "max_total_price_eur":
+        return f"höchstens {format_euro(to_cents(value))} inkl. Versand"
+    if name == "max_delivery_days":
+        return f"Lieferung in höchstens {format_days((value, value))}"
+    if name == "min_seller_rating":
+        return f"Händlerbewertung mindestens {format_number(value)}"
+    raise ValueError(f"Unbekannte Grenze: {name}")
+
+
+def delivery_tradeoff_text(cents: int) -> str:
+    return f"{format_euro(cents)} Aufpreis pro eingespartem Werktag"
+
+
+def rating_tradeoff_text(cents: int, points: float) -> str:
+    return f"{format_euro(cents)} Aufpreis pro {format_number(points)} Punkte besserer Händlerbewertung"

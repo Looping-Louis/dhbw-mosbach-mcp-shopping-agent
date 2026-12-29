@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,7 +20,7 @@ from unittest.mock import patch
 from mcp import Client
 
 from catalog import DEMO_CATALOG_PATH, load_catalog
-from mcp_server import build_server
+from mcp_server import build_server, transport_security
 
 TOOL_NAMES = {"search_products", "get_product_details", "get_offers"}
 
@@ -249,6 +250,24 @@ class CatalogDataTest(unittest.TestCase):
         offers = [offer for product_id in catalog.products for offer in catalog.offers_for(product_id)]
         self.assertTrue(all(offer.in_stock is not None for offer in offers))  # Verfügbarkeit überall angegeben
         self.assertTrue(all(offer.delivery_days is not None for offer in offers))
+
+    def test_ids_have_the_form_named_in_variant_b(self):
+        # Variante B nennt 'PB-001' als Beispiel. Die IDs in Atlas prüft man am laufenden MCP-Server.
+        with patch.dict(os.environ, {"CATALOG_SOURCE": "json"}):
+            catalog = load_catalog()
+        self.assertTrue(all(re.fullmatch(r"PB-\d{3}", product_id) for product_id in catalog.products))
+
+
+class TransportSecurityTest(unittest.TestCase):
+    def test_without_hosts_the_sdk_default_applies(self):
+        self.assertIsNone(transport_security(None))
+        self.assertIsNone(transport_security(" , "))
+
+    def test_hosts_and_their_https_origins_are_allowed(self):
+        settings = transport_security("a.onrender.com, b.example")
+        self.assertTrue(settings.enable_dns_rebinding_protection)
+        self.assertEqual(settings.allowed_hosts, ["a.onrender.com", "b.example"])
+        self.assertEqual(settings.allowed_origins, ["https://a.onrender.com", "https://b.example"])
 
 
 if __name__ == "__main__":
